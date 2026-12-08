@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------------------
+# Image de DÉVELOPPEMENT de l'API Flyxy Training (FLX-011).
+#
+# Contrairement au Dockerfile de production, celle-ci :
+#   - garde la chaîne de compilation Go, pour recompiler à la volée ;
+#   - ne copie PAS le code source — il est monté en volume par Compose ;
+#   - embarque `air`, qui surveille les fichiers et relance le binaire.
+#
+# L'image de production (Dockerfile) reste inchangée et n'embarque pas air.
+# ---------------------------------------------------------------------------
+
+FROM golang:1.27-alpine
+
+# git est requis par `go install` ; curl sert au healthcheck de la composition.
+RUN apk add --no-cache git curl
+
+# air : rechargement à chaud. Épinglé pour que l'environnement soit
+# reproductible — un `@latest` ferait dériver l'image dans le temps.
+RUN go install github.com/air-verse/air@v1.67.5
+
+WORKDIR /src
+
+# Les dépendances sont téléchargées à la construction de l'image, pour que le
+# premier démarrage du conteneur ne les attende pas. Le code source, lui,
+# arrive par le volume monté au lancement.
+COPY go.mod go.sum ./
+RUN go mod download
+
+EXPOSE 8080
+
+# air lit /src/.air.toml, qui vient aussi du volume monté.
+ENTRYPOINT ["air", "-c", ".air.toml"]

@@ -1,0 +1,42 @@
+# air — rechargement à chaud en développement (FLX-011).
+# Surveille ./, recompile et relance ./cmd/api à chaque modification.
+
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  # Compilation du binaire de développement. Pas de -ldflags ni -trimpath :
+  # on veut garder les symboles pour le débogage.
+  cmd = "go build -o ./tmp/api ./cmd/api"
+  bin = "./tmp/api"
+
+  # Extensions qui déclenchent une reconstruction.
+  include_ext = ["go", "toml", "sql"]
+
+  # Exclusions. tmp/ contient le binaire produit : le surveiller créerait une
+  # boucle de reconstruction infinie.
+  exclude_dir = ["tmp", "test", "migrations", "bin"]
+  exclude_regex = ["_test\\.go"]
+  exclude_unchanged = true
+
+  # Laisse le temps à l'éditeur d'écrire le fichier en entier avant de lancer
+  # la compilation : évite une reconstruction sur un fichier à moitié écrit.
+  delay = 300
+
+  # Une erreur de compilation n'arrête pas air : il attend la correction
+  # suivante et retente. Le conteneur reste debout.
+  stop_on_error = false
+
+  # Signal d'arrêt du binaire avant relance.
+  send_interrupt = true
+  kill_delay = 500
+
+[log]
+  time = true
+
+[misc]
+  # Nettoie tmp/ à l'arrêt d'air.
+  clean_on_exit = true
+
+[screen]
+  clear_on_rebuild = false

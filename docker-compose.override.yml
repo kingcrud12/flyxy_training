@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# Surcouche de DÉVELOPPEMENT — Flyxy Training (FLX-011).
+#
+# Docker Compose charge ce fichier automatiquement en plus de
+# docker-compose.yml quand il est présent. Aucune option à passer :
+# `make up` en local obtient donc l'API avec rechargement à chaud, alors que
+# `docker compose -f docker-compose.yml up` (CI, production) obtient l'image
+# de production, inchangée.
+#
+# C'est la raison de ce découpage : le développement ne contamine jamais ce
+# qui est déployé.
+# ---------------------------------------------------------------------------
+
+services:
+
+  api:
+    # Remplace le build de production par l'image de développement : chaîne Go
+    # complète et air installé.
+    build:
+      context: ./server
+      dockerfile: Dockerfile.dev
+
+    # Tag distinct, indispensable : sans lui Compose réutiliserait le nom
+    # `flyxy-api` et l'image de développement (408 Mo, avec compilateur et
+    # shell) écraserait l'image de production (3,8 Mo, distroless).
+    image: flyxy-api-dev
+
+    volumes:
+      # Le code source est MONTÉ, pas copié : air voit les modifications faites
+      # depuis l'éditeur de l'hôte et relance le binaire en moins de 2 s.
+      - ./server:/src
+
+      # Volume anonyme qui masque /src/tmp : le binaire compilé dans le
+      # conteneur (Linux/arm64) ne descend pas dans l'arborescence de l'hôte
+      # (macOS), et un binaire de l'hôte ne perturbe pas le conteneur.
+      - /src/tmp
+
+      # Cache de compilation Go, conservé entre les redémarrages pour que les
+      # relances d'air restent rapides.
+      - gocache:/root/.cache/go-build
+
+volumes:
+  gocache:
+    name: flyxy-gocache
