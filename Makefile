@@ -17,16 +17,22 @@ ENV_EXAMPLE := server/.env.example
 # Compose lit les variables depuis server/.env (POSTGRES_USER, etc.).
 COMPOSE     := docker compose --env-file $(ENV_FILE)
 
-# Identifiants de développement, alignés sur server/.env.example.
-# Surchargeables : make psql DB_USER=autre
-DB_USER := flyxy
-DB_NAME := flyxy
+# Identifiants lus depuis server/.env, qui n'est pas versionné : aucun
+# identifiant n'est écrit dans ce fichier. Les redéclarer ici créerait une
+# seconde source de vérité — changer le mot de passe dans server/.env ferait
+# alors échouer les cibles de migration sans raison visible.
+#
+# `?=` plutôt que `:=` : la valeur reste surchargeable à l'appel,
+# par exemple `make psql DB_USER=postgres`.
+DB_USER     ?= $(shell sed -n 's/^POSTGRES_USER=//p'     $(ENV_FILE) 2>/dev/null)
+DB_PASSWORD ?= $(shell sed -n 's/^POSTGRES_PASSWORD=//p' $(ENV_FILE) 2>/dev/null)
+DB_NAME     ?= $(shell sed -n 's/^POSTGRES_DB=//p'       $(ENV_FILE) 2>/dev/null)
 
 # Dossier des migrations, monté dans le service `migrate`
 MIGRATIONS_DIR := server/migrations
 
-.PHONY: help up down reset migrate-up migrate-down migration seed \
-        test test-integration lint psql env
+.PHONY: help up down reset migrate-up migrate-down migrate-version migration \
+        seed test test-integration lint psql env
 
 # --- Aide ------------------------------------------------------------------
 
@@ -68,22 +74,49 @@ reset: ## Arrête et SUPPRIME le volume de base — toutes les données sont per
 
 # --- Migrations ------------------------------------------------------------
 
-migrate-up: ## Applique toutes les migrations en attente
-	$(COMPOSE) run --rm migrate up
+# Les cibles ci-dessous redéfinissent la commande du service avec --entrypoint :
+# sans cela l'argument s'ajouterait au `command` déjà déclaré dans le Compose,
+# et golang-migrate recevrait « up up ».
+#
+# L'URL de connexion n'est écrite nulle part ici : elle est assemblée dans le
+# conteneur, à l'exécution, depuis les variables que Compose y injecte déjà
+# (POSTGRES_*, issues de server/.env). Aucune chaîne de connexion, même
+# construite, n'apparaît dans un fichier versionné.
+#
+# `sh -c` est nécessaire pour que l'expansion ait lieu dans le conteneur et
+# non sur la machine, où ces variables n'existent pas.
+MIGRATE_IN_CONTAINER = $(COMPOSE) run --rm --entrypoint sh migrate -c \
+	'migrate -path=/migrations \
+	 -database="postgres://$$POSTGRES_USER:$$POSTGRES_PASSWORD@db:5432/$$POSTGRES_DB?sslmode=disable" \
+	 $(1)'
 
-migrate-down: ## Annule la dernière migration appliquée
-	$(COMPOSE) run --rm migrate down 1
+migrate-up: $(ENV_FILE) ## Applique toutes les migrations en attente
+	$(call MIGRATE_IN_CONTAINER,-verbose up)
 
-migration: ## Crée une paire de fichiers de migration — usage : make migration name=add_x
+migrate-down: $(ENV_FILE) ## Annule la dernière migration appliquée
+	$(call MIGRATE_IN_CONTAINER,-verbose down 1)
+
+migrate-version: $(ENV_FILE) ## Affiche la version de schéma actuellement appliquée
+	$(call MIGRATE_IN_CONTAINER,version)
+
+# Le montage du service est en lecture seule : la création passe par un
+# montage dédié en écriture, et --user aligne l'appartenance des fichiers sur
+# l'utilisateur de l'hôte — sinon ils appartiendraient à root.
+migration: $(ENV_FILE) ## Crée une paire de fichiers de migration — usage : make migration name=add_x
 	@if [ -z "$(name)" ]; then \
 		echo "Erreur : il manque le nom. Usage : make migration name=add_favorites"; \
 		exit 1; \
 	fi
-	$(COMPOSE) run --rm migrate create -ext sql -dir /migrations -seq $(name)
+	$(COMPOSE) run --rm --no-deps \
+		--user "$(shell id -u):$(shell id -g)" \
+		--volume "$(CURDIR)/$(MIGRATIONS_DIR):/out" \
+		--entrypoint migrate migrate \
+		create -ext sql -dir /out -seq $(name)
 	@echo "Créé dans $(MIGRATIONS_DIR)/ : paire .up.sql / .down.sql"
 
-seed: ## Charge le jeu de données de démonstration
-	$(COMPOSE) run --rm migrate -path /migrations/seed up
+seed: $(ENV_FILE) ## Charge le jeu de données de démonstration
+	@echo "Le jeu de données de développement arrive au FLX-015."
+	@exit 1
 
 # --- Tests et qualité ------------------------------------------------------
 

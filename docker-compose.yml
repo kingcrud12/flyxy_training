@@ -18,10 +18,15 @@ services:
     container_name: flyxy-db
     restart: unless-stopped
 
+    # Les identifiants viennent de server/.env, qui n'est pas versionné, et
+    # d'aucune autre source. La syntaxe `:?` fait échouer Compose avec un
+    # message nommant la variable manquante, au lieu de retomber sur une
+    # valeur par défaut en dur : un identifiant écrit dans un fichier suivi
+    # par git est un secret versionné, même quand sa valeur est sans portée.
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-flyxy}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flyxy}
-      POSTGRES_DB: ${POSTGRES_DB:-flyxy}
+      POSTGRES_USER: ${POSTGRES_USER:?manque dans server/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?manque dans server/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?manque dans server/.env}
 
       # Encodage UTF8 et tri français (§10 du schéma BDD).
       #
@@ -70,6 +75,50 @@ services:
       - -c
       - log_min_duration_statement=200ms
 
+  # --- Migrations ----------------------------------------------------------
+  # Service dédié, qui s'applique puis s'arrête (§8.2 de la conception).
+  #
+  # Les migrations ne sont PAS une étape du démarrage de l'API : si l'API les
+  # appliquait, deux instances démarrant en même temps entreraient en conflit,
+  # et un échec de migration deviendrait un échec de démarrage difficile à
+  # diagnostiquer. Un service séparé rend l'étape visible, rejouable seule
+  # (`make migrate-up`), et prépare un déploiement où la migration est un job.
+  migrate:
+    image: migrate/migrate:v4.19.0
+    container_name: flyxy-migrate
+
+    volumes:
+      # En lecture seule : rien dans le conteneur n'a de raison d'écrire ici.
+      - ./server/migrations:/migrations:ro
+
+    # Les identifiants sont injectés dans le conteneur, où les cibles du
+    # Makefile assemblent l'URL à l'exécution — aucune chaîne de connexion
+    # n'est écrite dans un fichier versionné.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?manque dans server/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?manque dans server/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?manque dans server/.env}
+
+    # `up` applique toutes les migrations en attente, puis le conteneur se
+    # termine. -verbose journalise chaque version appliquée.
+    #
+    # L'URL est assemblée ici, dans le conteneur, à partir des variables
+    # ci-dessus : elle n'existe donc comme chaîne complète qu'à l'exécution.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        migrate -path=/migrations
+        -database="postgres://$$POSTGRES_USER:$$POSTGRES_PASSWORD@db:5432/$$POSTGRES_DB?sslmode=disable"
+        -verbose up
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Pas de redémarrage : un conteneur de migration qui a fini doit rester
+    # arrêté, et un échec doit rester visible au lieu de boucler.
+    restart: "no"
+
   # --- API -----------------------------------------------------------------
   # Image de PRODUCTION (Dockerfile) : binaire statique, distroless, non-root.
   # Le développement est décrit dans docker-compose.override.yml, que Compose
@@ -88,17 +137,18 @@ services:
     env_file:
       - ./server/.env
 
-    environment:
-      # Dans le réseau de la composition, la base est joignable par le nom du
-      # service `db` sur son port interne 5432 — DB_PORT ne concerne que l'hôte.
-      DATABASE_URL: postgres://${POSTGRES_USER:-flyxy}:${POSTGRES_PASSWORD:-flyxy}@db:5432/${POSTGRES_DB:-flyxy}?sslmode=disable
+    # DATABASE_URL vient du fichier ci-dessus, et de nulle part ailleurs. Son
+    # hôte est `db`, le nom du service, joignable sur son port interne 5432 —
+    # DB_PORT ne concerne que les connexions depuis la machine.
 
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
 
     depends_on:
-      db:
-        condition: service_healthy
+      # L'API ne démarre qu'une fois les migrations terminées avec succès :
+      # elle ne se connecte jamais à une base non migrée.
+      migrate:
+        condition: service_completed_successfully
 
 # --- Volumes ---------------------------------------------------------------
 volumes:
