@@ -1,0 +1,106 @@
+# ---------------------------------------------------------------------------
+# Composition de développement — Flyxy Training (§8.2 de la conception).
+#
+#   make up      démarre l'ensemble
+#   make psql    ouvre un shell SQL
+#   make reset   détruit le volume de données
+#
+# Les variables viennent de server/.env (créé par `make env`).
+# ---------------------------------------------------------------------------
+
+name: flyxy
+
+services:
+
+  # --- Base de données -----------------------------------------------------
+  db:
+    image: postgres:17-alpine
+    container_name: flyxy-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-flyxy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flyxy}
+      POSTGRES_DB: ${POSTGRES_DB:-flyxy}
+
+      # Encodage UTF8 et tri français (§10 du schéma BDD).
+      #
+      # La collation passe par ICU et non par libc : l'image Alpine repose sur
+      # musl, qui ne fournit aucune locale — `fr_FR.UTF-8` y est introuvable et
+      # initdb échouerait. ICU est compilé dans l'image et donne le tri correct
+      # des arrêts accentués (École < Église < Elysee < Etoile).
+      POSTGRES_INITDB_ARGS: >-
+        --encoding=UTF8
+        --locale-provider=icu
+        --icu-locale=fr-FR
+
+      # Base en UTC ; la conversion vers Europe/Paris est faite à l'affichage.
+      TZ: UTC
+      PGTZ: UTC
+
+    # Exposé sur la boucle locale uniquement : la base n'est jamais joignable
+    # depuis le réseau, même sur un wifi partagé.
+    #
+    # 5432 par défaut, conformément au ticket. DB_PORT permet de le déplacer
+    # quand un PostgreSQL local ou un autre projet occupe déjà ce port — le
+    # port interne au conteneur reste 5432, donc DATABASE_URL vu depuis un
+    # conteneur n'est pas affecté.
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+
+    # Volume NOMMÉ, géré par Docker, hors du dépôt. Un montage dans le dépôt
+    # remettrait les données de la base sous git — l'erreur que ce projet corrige.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      # Les tentatives ne comptent qu'après ce délai, le temps qu'initdb finisse.
+      start_period: 10s
+
+    # Journalise les requêtes lentes, pour les repérer avant qu'elles ne
+    # deviennent un problème (§10 du schéma BDD).
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - log_min_duration_statement=200ms
+
+  # --- API -----------------------------------------------------------------
+  # Image de PRODUCTION (Dockerfile) : binaire statique, distroless, non-root.
+  # Le développement est décrit dans docker-compose.override.yml, que Compose
+  # charge automatiquement en local et qui remplace ce build par Dockerfile.dev.
+  #
+  # L'assemblage complet — migrate, adminer, ordre de démarrage — est l'objet
+  # du FLX-017.
+  api:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    image: flyxy-api
+    container_name: flyxy-api
+    restart: unless-stopped
+
+    env_file:
+      - ./server/.env
+
+    environment:
+      # Dans le réseau de la composition, la base est joignable par le nom du
+      # service `db` sur son port interne 5432 — DB_PORT ne concerne que l'hôte.
+      DATABASE_URL: postgres://${POSTGRES_USER:-flyxy}:${POSTGRES_PASSWORD:-flyxy}@db:5432/${POSTGRES_DB:-flyxy}?sslmode=disable
+
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+# --- Volumes ---------------------------------------------------------------
+volumes:
+  pgdata:
+    name: flyxy-pgdata

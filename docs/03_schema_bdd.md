@@ -635,9 +635,27 @@ SET likes_count    = (SELECT count(*) FROM post_likes pl WHERE pl.post_id = p.id
 | **Restauration** | `pg_restore --clean --if-exists` sur une base vierge, puis `make migrate-up` pour vérifier qu'aucune migration ne manque. |
 | **Volume** | Volume Docker nommé `pgdata`, hors du dépôt. Rappel : la base SQLite actuelle est versionnée dans git, ce que ce projet corrige. |
 | **Accès** | Un rôle applicatif `flyxy_app` avec `SELECT, INSERT, UPDATE, DELETE` sur le schéma `public` ; les migrations utilisent un rôle propriétaire distinct. Le rôle applicatif ne peut pas modifier le schéma. |
-| **Encodage** | `UTF8`, collation `fr_FR.UTF-8` — tri correct des noms d'arrêts accentués. |
+| **Encodage** | `UTF8`, collation française via **ICU** (`fr-FR`) — tri correct des noms d'arrêts accentués. Voir la décision ci-dessous. |
 | **Fuseau** | Base en `UTC`. La conversion vers `Europe/Paris` est faite à l'affichage, côté client. |
 | **Surveillance** | `pg_stat_statements` activé en développement pour repérer les requêtes lentes avant qu'elles ne deviennent un problème. |
+
+> **Décision — la collation passe par ICU, pas par libc.**
+> La version 1.0 de ce document prévoyait la collation `fr_FR.UTF-8`. Elle est
+> inutilisable avec `postgres:17-alpine` : l'image repose sur musl, qui ne
+> fournit **aucune locale** — `locale -a` y renvoie une liste vide, et `initdb`
+> échoue sur une locale introuvable.
+>
+> Deux options se présentaient : passer à `postgres:17` (Debian, locales libc
+> disponibles) au prix d'une image bien plus lourde, ou utiliser le fournisseur
+> de collation **ICU**, compilé dans l'image Alpine. ICU a été retenu :
+> `initdb --locale-provider=icu --icu-locale=fr-FR` donne le tri attendu
+> (`École < Église < Elysee < Etoile`), et c'est le fournisseur que PostgreSQL
+> recommande depuis la version 15, parce que ses règles de tri sont versionnées
+> avec la base au lieu de dépendre de la libc de la machine hôte — donc un tri
+> stable entre le poste de développement, la CI et la production.
+>
+> Vérifiable par `SELECT datlocprovider, datlocale FROM pg_database` :
+> `i` et `fr-FR`. Mis en œuvre au FLX-012.
 
 ---
 
