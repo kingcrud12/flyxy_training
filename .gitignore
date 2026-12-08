@@ -1,6 +1,48 @@
+# --- Secrets et configuration locale ---
 .env
+.env.*
+!.env.example
+
+# --- Go : binaires compilés ---
+# Un binaire Go n'a pas d'extension : on l'ignore par chemin connu et par motif.
+/server/server
+/server/api
+/server/migrate
+/server/bin/
+/server/tmp/
+*.exe
+*.test
+*.out
+__debug_bin*
+
+# --- Bases de données locales ---
 *.db
-.DS_Store
-build/
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# --- Flutter / Dart ---
 .dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+**/ios/Pods/
+**/ios/.symlinks/
+**/android/.gradle/
+**/android/local.properties
+
+# --- Node ---
 node_modules/
+
+# --- Couverture et artefacts de tests ---
+coverage/
+coverage.out
+coverage.html
+
+# --- Outils et IDE ---
+.DS_Store
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
