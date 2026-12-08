@@ -1,0 +1,76 @@
+# EditorConfig — https://editorconfig.org
+# Règles d'édition appliquées automatiquement par VS Code, Android Studio,
+# GoLand et la plupart des éditeurs. Évite les diffs pollués par des
+# changements d'indentation ou de fin de ligne.
+
+root = true
+
+# --- Valeurs par défaut, pour tous les fichiers ---
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+max_line_length = 100
+
+# --- Go : tabulations, imposé par gofmt ---
+# gofmt indente avec des tabulations et la CI échoue si `gofmt -l` sort
+# quelque chose. Toute autre valeur ici créerait un conflit permanent.
+[*.go]
+indent_style = tab
+indent_size = 4
+max_line_length = off
+
+[go.mod]
+indent_style = tab
+
+[go.sum]
+indent_style = tab
+trim_trailing_whitespace = false
+
+# --- Dart / Flutter : 2 espaces, imposé par dart format ---
+[*.dart]
+indent_style = space
+indent_size = 2
+max_line_length = 80
+
+# --- SQL : migrations et DDL ---
+[*.sql]
+indent_size = 2
+max_line_length = off
+
+# --- YAML : l'indentation par espaces est obligatoire dans le format ---
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# --- Makefile : les tabulations sont syntaxiques, ne jamais convertir ---
+[{Makefile,makefile,*.mk}]
+indent_style = tab
+indent_size = 4
+
+# --- Shell ---
+[*.sh]
+indent_style = space
+indent_size = 2
+
+# --- Dockerfile ---
+[{Dockerfile,Dockerfile.*,*.dockerfile}]
+indent_size = 2
+
+# --- JSON ---
+[*.json]
+indent_size = 2
+max_line_length = off
+
+# --- Markdown : deux espaces en fin de ligne sont un retour à la ligne ---
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+# --- Fichiers générés ou verrouillés : ne pas y toucher ---
+[{pubspec.lock,*.g.dart,*.freezed.dart}]
+insert_final_newline = false
+trim_trailing_whitespace = false
