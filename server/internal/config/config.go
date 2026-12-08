@@ -46,7 +46,7 @@ func Load() (*Config, error) {
 
 	if cfg.DatabaseURL == "" {
 		problems = append(problems, errors.New(
-			"DATABASE_URL est obligatoire (ex. postgres://flyxy:flyxy@db:5432/flyxy?sslmode=disable)"))
+			"DATABASE_URL est obligatoire (voir server/.env.example)"))
 	}
 
 	switch {
