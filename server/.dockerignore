@@ -1,0 +1,40 @@
+# Contexte de build envoyé au démon Docker.
+# Tout ce qui est listé ici n'est pas transmis : build plus rapide, et aucun
+# secret ni artefact local ne peut se retrouver dans une couche d'image.
+
+# --- Secrets : ne doivent JAMAIS entrer dans le contexte ---
+.env
+.env.*
+!.env.example
+
+# --- Tests : inutiles dans l'image de production ---
+*_test.go
+test/
+testdata/
+
+# --- Binaires et artefacts de build locaux ---
+server
+api
+migrate
+bin/
+tmp/
+*.exe
+*.test
+*.out
+coverage.out
+coverage.html
+
+# --- Outillage de développement, absent de l'image de production ---
+Dockerfile.dev
+.air.toml
+
+# --- Dépôt et éditeurs ---
+.git
+.gitignore
+.github
+.DS_Store
+.idea/
+.vscode/
+
+# --- Documentation ---
+*.md
